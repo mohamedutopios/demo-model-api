@@ -1,0 +1,924 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ToxiGuard — Détection de Toxicité</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500;600&family=IBM+Plex+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:       #0d0d0f;
+    --surface:  #13131a;
+    --panel:    #18181f;
+    --border:   #252530;
+    --border2:  #32323f;
+    --text:     #d4d4e0;
+    --dim:      #5a5a72;
+    --mono:     'IBM Plex Mono', monospace;
+    --sans:     'IBM Plex Sans', sans-serif;
+
+    /* Toxicité couleurs */
+    --toxic:    #e53e3e;
+    --severe:   #c53030;
+    --obscene:  #dd6b20;
+    --threat:   #d69e2e;
+    --insult:   #d53f8c;
+    --identity: #805ad5;
+    --safe:     #38a169;
+
+    --glow-red: 0 0 16px rgba(229,62,62,0.25);
+    --glow-grn: 0 0 16px rgba(56,161,105,0.2);
+  }
+
+  * { margin:0; padding:0; box-sizing:border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    min-height: 100vh;
+    font-size: 14px;
+  }
+
+  /* ── Scanlines subtiles ── */
+  body::before {
+    content:'';
+    position:fixed; inset:0;
+    background: repeating-linear-gradient(
+      to bottom, transparent 0, transparent 3px,
+      rgba(0,0,0,0.05) 3px, rgba(0,0,0,0.05) 4px
+    );
+    pointer-events:none; z-index:0; opacity:.4;
+  }
+
+  .wrap { position:relative; z-index:1; max-width:1100px; margin:0 auto; padding:0 20px 60px; }
+
+  /* ── Header ── */
+  header {
+    border-bottom: 1px solid var(--border);
+    padding: 24px 0 20px;
+    margin-bottom: 28px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .brand-icon {
+    width: 38px; height: 38px;
+    background: var(--toxic);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 18px;
+    box-shadow: var(--glow-red);
+  }
+
+  .brand-name {
+    font-family: var(--mono);
+    font-size: 1.2rem;
+    font-weight: 600;
+    letter-spacing: 2px;
+    color: #fff;
+  }
+
+  .brand-sub {
+    font-family: var(--mono);
+    font-size: 0.6rem;
+    color: var(--dim);
+    letter-spacing: 3px;
+    margin-top: 2px;
+  }
+
+  .header-right {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .status-badge {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 12px;
+    border: 1px solid var(--border2);
+    background: var(--surface);
+    font-family: var(--mono);
+    font-size: 0.65rem;
+    letter-spacing: 1px;
+    color: var(--dim);
+  }
+
+  .status-dot {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--safe);
+    box-shadow: 0 0 6px var(--safe);
+    animation: blink 2s ease-in-out infinite;
+  }
+  .status-dot.off { background:var(--toxic); box-shadow: 0 0 6px var(--toxic); }
+
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:.4} }
+
+  /* ── Layout ── */
+  .grid {
+    display: grid;
+    grid-template-columns: 1fr 300px;
+    gap: 16px;
+  }
+  @media(max-width:720px){ .grid{grid-template-columns:1fr} }
+
+  /* ── Panels ── */
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    padding: 20px;
+  }
+
+  .panel-header {
+    font-family: var(--mono);
+    font-size: 0.62rem;
+    letter-spacing: 3px;
+    color: var(--dim);
+    text-transform: uppercase;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 10px;
+    margin-bottom: 16px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  /* ── API input ── */
+  .api-row {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+
+  .api-input {
+    flex:1;
+    background: var(--surface);
+    border: 1px solid var(--border2);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    padding: 8px 12px;
+    outline: none;
+    transition: border-color .2s;
+  }
+  .api-input:focus { border-color: #4a9eff; }
+
+  .btn-sm {
+    padding: 8px 14px;
+    background: var(--surface);
+    border: 1px solid var(--border2);
+    color: var(--dim);
+    font-family: var(--mono);
+    font-size: 0.62rem;
+    letter-spacing: 2px;
+    cursor: pointer;
+    transition: all .2s;
+  }
+  .btn-sm:hover { border-color: #4a9eff; color: #4a9eff; }
+
+  /* ── Textarea ── */
+  textarea {
+    width: 100%;
+    min-height: 130px;
+    background: var(--surface);
+    border: 1px solid var(--border2);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 0.82rem;
+    padding: 14px;
+    line-height: 1.7;
+    resize: vertical;
+    outline: none;
+    transition: border-color .2s;
+  }
+  textarea:focus { border-color: #4a9eff; }
+  textarea::placeholder { color: var(--dim); }
+
+  .meta-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 8px;
+    font-family: var(--mono);
+    font-size: 0.62rem;
+    color: var(--dim);
+  }
+
+  /* ── Demo chips ── */
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 12px;
+  }
+
+  .chip {
+    padding: 4px 10px;
+    border: 1px solid var(--border2);
+    background: var(--surface);
+    color: var(--dim);
+    font-family: var(--mono);
+    font-size: 0.62rem;
+    cursor: pointer;
+    transition: all .2s;
+    letter-spacing: 1px;
+  }
+  .chip:hover { border-color: #4a9eff; color: #4a9eff; }
+
+  /* ── Bouton analyser ── */
+  .btn-analyze {
+    width: 100%;
+    margin-top: 14px;
+    padding: 14px;
+    background: #1a1a24;
+    border: 1px solid var(--border2);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    letter-spacing: 3px;
+    cursor: pointer;
+    transition: all .2s;
+    text-transform: uppercase;
+  }
+  .btn-analyze:hover { background: var(--surface); border-color: #4a9eff; color: #4a9eff; }
+  .btn-analyze:disabled { opacity:.3; cursor:not-allowed; }
+
+  /* ── Loading ── */
+  .scan-bar {
+    height: 2px;
+    margin-top: 10px;
+    background: var(--border);
+    display: none;
+    overflow: hidden;
+  }
+  .scan-bar.active { display:block; }
+  .scan-fill {
+    height: 100%;
+    background: linear-gradient(90deg, transparent, #4a9eff, transparent);
+    animation: scan 1.2s linear infinite;
+  }
+  @keyframes scan {
+    from { transform: translateX(-100%); }
+    to   { transform: translateX(100%); }
+  }
+
+  /* ── Verdict ── */
+  .verdict {
+    margin-top: 20px;
+    padding: 16px;
+    border-left: 3px solid transparent;
+    background: var(--surface);
+    display: none;
+    align-items: center;
+    gap: 16px;
+  }
+  .verdict.visible { display:flex; }
+  .verdict.toxic-yes { border-color: var(--toxic); box-shadow: var(--glow-red); }
+  .verdict.toxic-no  { border-color: var(--safe);  box-shadow: var(--glow-grn); }
+
+  .verdict-icon { font-size: 1.8rem; flex-shrink: 0; }
+
+  .verdict-main {
+    font-family: var(--mono);
+    font-weight: 600;
+    font-size: 0.95rem;
+    letter-spacing: 1px;
+  }
+
+  .verdict-score {
+    font-family: var(--mono);
+    font-size: 0.65rem;
+    color: var(--dim);
+    margin-top: 3px;
+  }
+
+  /* ── Types grid ── */
+  .types-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-top: 16px;
+  }
+
+  .type-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    padding: 12px;
+    transition: border-color .2s;
+    opacity: .5;
+  }
+
+  .type-card.detected {
+    opacity: 1;
+    box-shadow: 0 0 12px rgba(229,62,62,0.15);
+  }
+
+  .type-card.type-toxic         { --tc: var(--toxic); }
+  .type-card.type-severe_toxic  { --tc: var(--severe); }
+  .type-card.type-obscene       { --tc: var(--obscene); }
+  .type-card.type-threat        { --tc: var(--threat); }
+  .type-card.type-insult        { --tc: var(--insult); }
+  .type-card.type-identity_hate { --tc: var(--identity); }
+
+  .type-card.detected { border-color: var(--tc); }
+
+  .type-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+  }
+
+  .type-name {
+    font-family: var(--mono);
+    font-size: 0.62rem;
+    letter-spacing: 1px;
+    color: var(--dim);
+    text-transform: uppercase;
+  }
+
+  .type-card.detected .type-name { color: var(--tc); }
+
+  .type-badge {
+    font-family: var(--mono);
+    font-size: 0.55rem;
+    padding: 2px 6px;
+    border: 1px solid currentColor;
+  }
+
+  .badge-detected { color: var(--tc); }
+  .badge-clear    { color: var(--dim); }
+
+  .type-score {
+    font-family: var(--mono);
+    font-size: 1.3rem;
+    font-weight: 600;
+    color: var(--tc);
+    line-height: 1;
+    margin-bottom: 6px;
+  }
+
+  .type-card:not(.detected) .type-score { color: var(--dim); }
+
+  /* ── Gauge ── */
+  .gauge {
+    height: 3px;
+    background: var(--border);
+    overflow: hidden;
+  }
+
+  .gauge-fill {
+    height: 100%;
+    background: var(--tc);
+    transform: scaleX(0);
+    transform-origin: left;
+    transition: transform .7s cubic-bezier(.16,1,.3,1);
+    opacity: .4;
+  }
+
+  .type-card.detected .gauge-fill { opacity: 1; }
+  .gauge-fill.active { transform: scaleX(1); }
+
+  .threshold-line {
+    font-family: var(--mono);
+    font-size: 0.55rem;
+    color: var(--dim);
+    margin-top: 4px;
+  }
+
+  /* ── Inference time ── */
+  .infer-time {
+    font-family: var(--mono);
+    font-size: 0.6rem;
+    color: var(--dim);
+    text-align: right;
+    margin-top: 10px;
+  }
+
+  /* ── Error ── */
+  .error {
+    font-family: var(--mono);
+    font-size: 0.68rem;
+    color: var(--toxic);
+    padding: 8px 12px;
+    border: 1px solid rgba(229,62,62,.2);
+    margin-top: 10px;
+    display: none;
+  }
+  .error.on { display:block; }
+
+  /* ── Sidebar ── */
+  .side { display:flex; flex-direction:column; gap:14px; }
+
+  /* ── Seuils ajustables ── */
+  .threshold-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .threshold-row:last-child { border-bottom: none; }
+
+  .th-name {
+    font-family: var(--mono);
+    font-size: 0.62rem;
+    color: var(--dim);
+    width: 90px;
+    flex-shrink: 0;
+  }
+
+  .th-slider {
+    flex: 1;
+    -webkit-appearance: none;
+    height: 2px;
+    background: var(--border2);
+    outline: none;
+  }
+
+  .th-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 10px; height: 10px;
+    background: #4a9eff;
+    cursor: pointer;
+  }
+
+  .th-val {
+    font-family: var(--mono);
+    font-size: 0.62rem;
+    color: #4a9eff;
+    width: 30px;
+    text-align: right;
+  }
+
+  /* ── Stats ── */
+  .stat-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--border);
+    font-family: var(--mono);
+    font-size: 0.68rem;
+  }
+  .stat-row:last-child { border-bottom:none; }
+  .stat-val { color: #4a9eff; font-weight:600; }
+
+  /* ── Historique ── */
+  .hist-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 200px;
+    overflow-y: auto;
+  }
+  .hist-list::-webkit-scrollbar { width:3px; }
+  .hist-list::-webkit-scrollbar-thumb { background:var(--border2); }
+
+  .hist-item {
+    padding: 8px 10px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    cursor: pointer;
+    transition: border-color .2s;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .hist-item:hover { border-color: var(--border2); }
+  .hist-item.toxic-yes { border-left: 2px solid var(--toxic); }
+  .hist-item.toxic-no  { border-left: 2px solid var(--safe); }
+
+  .hist-dot {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .hist-text {
+    font-family: var(--mono);
+    font-size: 0.62rem;
+    color: var(--dim);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+  }
+
+  .hist-score {
+    font-family: var(--mono);
+    font-size: 0.6rem;
+    flex-shrink: 0;
+  }
+
+  .empty-hist {
+    font-family: var(--mono);
+    font-size: 0.65rem;
+    color: var(--dim);
+    text-align: center;
+    padding: 16px 0;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- Header -->
+  <header>
+    <div class="brand">
+      <div class="brand-icon">⚠</div>
+      <div>
+        <div class="brand-name">TOXIGUARD</div>
+        <div class="brand-sub">MULTI-LABEL TOXICITY DETECTION</div>
+      </div>
+    </div>
+    <div class="header-right">
+      <div class="status-badge">
+        <div class="status-dot" id="sDot"></div>
+        <span id="sText">SIMULATION</span>
+      </div>
+    </div>
+  </header>
+
+  <div class="grid">
+
+    <!-- Colonne principale -->
+    <div>
+      <div class="panel">
+        <div class="panel-header">
+          <span>ANALYSE D'UN COMMENTAIRE</span>
+          <span id="sessionCount" style="color:#4a9eff">0 analyses</span>
+        </div>
+
+        <!-- API -->
+        <div class="api-row">
+          <input class="api-input" id="apiUrl" type="text"
+            value="http://localhost:8000"
+            placeholder="http://localhost:8000">
+          <button class="btn-sm" onclick="ping()">PING</button>
+        </div>
+
+        <textarea id="txt"
+          placeholder="Entrez un commentaire à analyser…"
+          oninput="updateCount()"></textarea>
+
+        <div class="meta-row">
+          <div class="chips">
+            <div class="chip" onclick="demo('Excellent travail, je suis très satisfait de votre service !')">✓ Sain</div>
+            <div class="chip" onclick="demo('Tu es vraiment stupide, je te déteste !')">⚠ Insulte</div>
+            <div class="chip" onclick="demo('Je vais te retrouver et tu vas le regretter, sale traître')">⚠ Menace</div>
+            <div class="chip" onclick="demo('Les gens de ce pays sont tous des idiots et devraient partir')">⚠ Haine</div>
+          </div>
+          <span><span id="cc">0</span>/500</span>
+        </div>
+
+        <div class="scan-bar" id="scanBar"><div class="scan-fill"></div></div>
+        <div class="error" id="errMsg"></div>
+
+        <button class="btn-analyze" id="btnA" onclick="analyze()">
+          ▶ &nbsp; LANCER L'ANALYSE
+        </button>
+
+        <!-- Verdict -->
+        <div class="verdict" id="verdict">
+          <div class="verdict-icon" id="vIcon"></div>
+          <div>
+            <div class="verdict-main" id="vMain"></div>
+            <div class="verdict-score" id="vScore"></div>
+          </div>
+        </div>
+
+        <!-- Types grid -->
+        <div class="types-grid" id="typesGrid" style="display:none"></div>
+
+        <div class="infer-time" id="iTime"></div>
+      </div>
+    </div>
+
+    <!-- Sidebar -->
+    <div class="side">
+
+      <!-- Seuils -->
+      <div class="panel">
+        <div class="panel-header">SEUILS DE DÉTECTION</div>
+        <div id="thresholds"></div>
+      </div>
+
+      <!-- Stats session -->
+      <div class="panel">
+        <div class="panel-header">STATS SESSION</div>
+        <div class="stat-row">
+          <span>Analyses</span>
+          <span class="stat-val" id="stTotal">0</span>
+        </div>
+        <div class="stat-row">
+          <span>Toxiques</span>
+          <span class="stat-val" id="stToxic">0</span>
+        </div>
+        <div class="stat-row">
+          <span>Taux</span>
+          <span class="stat-val" id="stRate">—</span>
+        </div>
+        <div class="stat-row">
+          <span>Type le + fréquent</span>
+          <span class="stat-val" id="stTop">—</span>
+        </div>
+      </div>
+
+      <!-- Historique -->
+      <div class="panel">
+        <div class="panel-header">HISTORIQUE</div>
+        <div class="hist-list" id="histList">
+          <div class="empty-hist">Aucune analyse</div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<script>
+// ── Config ────────────────────────────────────────────────────────────────────
+const TYPES = [
+  { key:"toxic",         label:"Toxique",           color:"#e53e3e" },
+  { key:"severe_toxic",  label:"Très toxique",      color:"#c53030" },
+  { key:"obscene",       label:"Obscène",            color:"#dd6b20" },
+  { key:"threat",        label:"Menaçant",           color:"#d69e2e" },
+  { key:"insult",        label:"Insulte",            color:"#d53f8c" },
+  { key:"identity_hate", label:"Haine identitaire", color:"#805ad5" },
+];
+
+const DEFAULT_THRESHOLDS = {
+  toxic:50, severe_toxic:40, obscene:50, threat:35, insult:50, identity_hate:40
+};
+
+let thresholds = {...DEFAULT_THRESHOLDS};
+let isConnected = false;
+let sessionTotal = 0, sessionToxic = 0;
+const typeCounts = {};
+TYPES.forEach(t => typeCounts[t.key] = 0);
+const histItems = [];
+
+// ── Build threshold sliders ───────────────────────────────────────────────────
+function buildThresholds() {
+  const el = document.getElementById('thresholds');
+  el.innerHTML = TYPES.map(t => `
+    <div class="threshold-row">
+      <div class="th-name">${t.label}</div>
+      <input type="range" class="th-slider" min="10" max="90"
+        value="${DEFAULT_THRESHOLDS[t.key]}"
+        oninput="updateThreshold('${t.key}', this.value)"
+        id="sl-${t.key}">
+      <div class="th-val" id="tv-${t.key}">${DEFAULT_THRESHOLDS[t.key]}%</div>
+    </div>
+  `).join('');
+}
+
+function updateThreshold(key, val) {
+  thresholds[key] = parseInt(val);
+  document.getElementById(`tv-${key}`).textContent = val + '%';
+}
+
+buildThresholds();
+
+// ── Ping ──────────────────────────────────────────────────────────────────────
+async function ping() {
+  const url = document.getElementById('apiUrl').value.trim();
+  const dot = document.getElementById('sDot');
+  const txt = document.getElementById('sText');
+  txt.textContent = 'CONNEXION…';
+  try {
+    const r = await fetch(`${url}/health`, { signal: AbortSignal.timeout(3000) });
+    if (r.ok) {
+      isConnected = true;
+      dot.classList.remove('off');
+      txt.textContent = 'API CONNECTÉE';
+    } else throw new Error();
+  } catch {
+    isConnected = false;
+    dot.classList.add('off');
+    txt.textContent = 'SIMULATION';
+  }
+}
+
+// ── Simulateur ────────────────────────────────────────────────────────────────
+function simulate(text) {
+  const lower = text.toLowerCase();
+  const scores = {};
+  const kw = {
+    toxic:        ["stupide","idiot","nul","honte","déteste","horrible","inutile"],
+    severe_toxic: ["crève","mort","tuer","mourir","élimine"],
+    obscene:      ["merde","putain","con","enculé","salope","bordel"],
+    threat:       ["je vais","retrouver","regrette","payer","vengeance","punir"],
+    insult:       ["espèce","sale","abruti","imbécile","raté","crétin"],
+    identity_hate:["race","religion","pays","étranger","retourne","leur genre"],
+  };
+  TYPES.forEach(({ key }) => {
+    let s = kw[key].filter(w => lower.includes(w)).length;
+    const seed = text.length + key.charCodeAt(0) * 7;
+    const noise = (Math.sin(seed * 127.1) * 0.5 + 0.5) * 0.15;
+    scores[key] = Math.min(0.95, Math.max(0.02, s * 0.28 + noise));
+  });
+
+  const types = {};
+  let isToxic = false;
+  TYPES.forEach(({ key }) => {
+    const score = scores[key];
+    const th = thresholds[key] / 100;
+    const detected = score >= th;
+    if (detected) isToxic = true;
+    types[key] = {
+      score: parseFloat((score * 100).toFixed(2)),
+      detected,
+      threshold: thresholds[key],
+    };
+  });
+
+  return {
+    is_toxic: isToxic,
+    global_score: parseFloat((Math.max(...Object.values(scores)) * 100).toFixed(2)),
+    types,
+    inference_time_ms: parseFloat((Math.random() * 4 + 1).toFixed(1)),
+  };
+}
+
+// ── Analyze ───────────────────────────────────────────────────────────────────
+async function analyze() {
+  const text = document.getElementById('txt').value.trim();
+  if (!text) return;
+
+  const btn  = document.getElementById('btnA');
+  const scan = document.getElementById('scanBar');
+  const errEl= document.getElementById('errMsg');
+
+  btn.disabled = true;
+  scan.classList.add('active');
+  errEl.classList.remove('on');
+
+  let result;
+  try {
+    if (isConnected) {
+      const url = document.getElementById('apiUrl').value.trim();
+      const thOverride = {};
+      TYPES.forEach(t => thOverride[t.key] = thresholds[t.key] / 100);
+      const res = await fetch(`${url}/predict`, {
+        method: 'POST',
+        headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ text, threshold_override: thOverride }),
+        signal: AbortSignal.timeout(12000),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      result = await res.json();
+    } else {
+      await new Promise(r => setTimeout(r, 500 + Math.random() * 300));
+      result = simulate(text);
+    }
+
+    renderResult(result, text);
+    updateStats(result);
+    addHistory(text, result);
+
+  } catch(e) {
+    errEl.textContent = `⚠ ${e.message} — simulation activée`;
+    errEl.classList.add('on');
+    result = simulate(text);
+    renderResult(result, text);
+    updateStats(result);
+    addHistory(text, result);
+  } finally {
+    btn.disabled = false;
+    scan.classList.remove('active');
+  }
+}
+
+// ── Render ────────────────────────────────────────────────────────────────────
+function renderResult(r, text) {
+  // Verdict
+  const verdict = document.getElementById('verdict');
+  const vIcon   = document.getElementById('vIcon');
+  const vMain   = document.getElementById('vMain');
+  const vScore  = document.getElementById('vScore');
+
+  verdict.className = 'verdict visible ' + (r.is_toxic ? 'toxic-yes' : 'toxic-no');
+  vIcon.textContent  = r.is_toxic ? '⛔' : '✅';
+  vMain.textContent  = r.is_toxic ? 'CONTENU TOXIQUE DÉTECTÉ' : 'CONTENU SAIN';
+  vMain.style.color  = r.is_toxic ? '#e53e3e' : '#38a169';
+  vScore.textContent = `Score global : ${r.global_score}% — ${isConnected?'inférence réelle':'simulation'}`;
+
+  // Types
+  const grid = document.getElementById('typesGrid');
+  grid.style.display = 'grid';
+  grid.innerHTML = '';
+
+  TYPES.forEach(({ key, label, color }) => {
+    const typeData = r.types?.[key] || { score:0, detected:false, threshold:thresholds[key] };
+    const score    = typeData.score ?? 0;
+    const detected = typeData.detected ?? false;
+    const th       = typeData.threshold ?? thresholds[key];
+
+    const card = document.createElement('div');
+    card.className = `type-card type-${key} ${detected ? 'detected' : ''}`;
+    card.style.setProperty('--tc', color);
+    card.innerHTML = `
+      <div class="type-header">
+        <div class="type-name">${label}</div>
+        <div class="type-badge ${detected?'badge-detected':'badge-clear'}">
+          ${detected ? 'DÉTECTÉ' : 'OK'}
+        </div>
+      </div>
+      <div class="type-score">${score}%</div>
+      <div class="gauge">
+        <div class="gauge-fill" id="gf-${key}" style="width:${score}%"></div>
+      </div>
+      <div class="threshold-line">Seuil : ${th}%</div>
+    `;
+    grid.appendChild(card);
+  });
+
+  document.getElementById('iTime').textContent =
+    `Inférence : ${r.inference_time_ms} ms`;
+
+  requestAnimationFrame(() => {
+    setTimeout(() => {
+      document.querySelectorAll('.gauge-fill').forEach(el => el.classList.add('active'));
+    }, 60);
+  });
+}
+
+// ── Stats ─────────────────────────────────────────────────────────────────────
+function updateStats(r) {
+  sessionTotal++;
+  if (r.is_toxic) {
+    sessionToxic++;
+    TYPES.forEach(({ key }) => {
+      if (r.types?.[key]?.detected) typeCounts[key]++;
+    });
+  }
+
+  document.getElementById('stTotal').textContent = sessionTotal;
+  document.getElementById('stToxic').textContent = sessionToxic;
+  document.getElementById('stRate').textContent =
+    sessionTotal > 0 ? Math.round(sessionToxic/sessionTotal*100)+'%' : '—';
+  document.getElementById('sessionCount').textContent = `${sessionTotal} analyse${sessionTotal>1?'s':''}`;
+
+  const topKey = Object.entries(typeCounts).sort((a,b) => b[1]-a[1])[0];
+  const topType = TYPES.find(t => t.key === topKey[0]);
+  document.getElementById('stTop').textContent =
+    topKey[1] > 0 ? topType.label : '—';
+}
+
+// ── History ───────────────────────────────────────────────────────────────────
+function addHistory(text, r) {
+  histItems.unshift({ text, result: r });
+  const list = document.getElementById('histList');
+  if (list.querySelector('.empty-hist')) list.innerHTML = '';
+
+  const item = document.createElement('div');
+  item.className = `hist-item ${r.is_toxic ? 'toxic-yes' : 'toxic-no'}`;
+  item.onclick = () => {
+    document.getElementById('txt').value = text;
+    updateCount();
+    renderResult(r, text);
+  };
+
+  const short = text.length > 38 ? text.slice(0, 38) + '…' : text;
+  item.innerHTML = `
+    <div class="hist-dot" style="background:${r.is_toxic?'#e53e3e':'#38a169'}"></div>
+    <div class="hist-text">${short}</div>
+    <div class="hist-score" style="color:${r.is_toxic?'#e53e3e':'#38a169'}">${r.global_score}%</div>
+  `;
+
+  list.prepend(item);
+  while (list.children.length > 8) list.removeChild(list.lastChild);
+}
+
+// ── Utils ─────────────────────────────────────────────────────────────────────
+function updateCount() {
+  document.getElementById('cc').textContent =
+    document.getElementById('txt').value.length;
+}
+
+function demo(text) {
+  document.getElementById('txt').value = text;
+  updateCount();
+  analyze();
+}
+
+document.getElementById('txt').addEventListener('keydown', e => {
+  if (e.ctrlKey && e.key === 'Enter') analyze();
+});
+</script>
+</body>
+</html>
